@@ -7,6 +7,7 @@ use crossterm::{
 };
 use std::fs;
 use std::io::{self, Write};
+use unicode_segmentation::UnicodeSegmentation;
 
 fn clear_screen() -> io::Result<()> {
     let mut stdout = io::stdout();
@@ -19,7 +20,6 @@ fn render(lines: &[String], row: usize, col: usize) -> io::Result<()> {
     execute!(stdout, Clear(ClearType::All))?;
 
     let mut y: u16 = 0;
-    let (total_cols, total_rows) = size()?;
     queue!(stdout, MoveTo(0, 0))?;
 
     for (i, line) in lines.iter().enumerate() {
@@ -40,19 +40,41 @@ fn render(lines: &[String], row: usize, col: usize) -> io::Result<()> {
     Ok(())
 }
 
+fn address_resizing(mut lines: Vec<String>) -> Result<(Vec<String>, usize, usize), std::io::Error> {
+    let (total_cols, _) = size()?;
+    let mut mods: Vec<usize> = Vec::new();
+    let temp = lines.concat();
+    let text: Vec<&str> = temp.graphemes(true).collect::<Vec<_>>(); // avoid slicing bytes
+    for i in 0..text.len() {
+        if i % (total_cols as usize) == 0 {
+            mods.push(i)
+        };
+    }
+
+    for (i, j) in mods.into_iter().enumerate() {
+        let t = &text[j..j + 1];
+        lines[i] = t.join("");
+    }
+
+    let col = lines[lines.len() - 1].len() - 1;
+    let row = lines.len() - 1;
+    Ok((lines, col, row))
+}
 fn main() -> io::Result<()> {
-    // the main function will return a result
-    let mut stdout = io::stdout(); // create a variable that is a handle to the standard output
+    let mut stdout = io::stdout();
     let mut lines: Vec<String> = vec!["".to_string()];
     let mut row: usize = 0;
     let mut col: usize = 0;
-    let (total_cols, total_rows) = size()?;
 
     execute!(stdout, Clear(ClearType::All))?;
     enable_raw_mode()?;
 
     loop {
         match read()? {
+            Event::Resize(_width, _height) => {
+                (lines, col, row) = address_resizing(lines)?;
+            }
+
             Event::Key(KeyEvent {
                 code: KeyCode::Down,
                 ..
@@ -87,15 +109,8 @@ fn main() -> io::Result<()> {
                 code: KeyCode::Char(c),
                 ..
             }) => {
-                if col < total_cols as usize {
-                    lines[row].insert(col, c);
-                    col += 1;
-                } else {
-                    row += 1;
-                    col = 0;
-                    let temp = "".to_string();
-                    lines.push(temp);
-                }
+                lines[row].insert(col, c);
+                col += 1;
             }
 
             Event::Key(KeyEvent {
@@ -121,13 +136,13 @@ fn main() -> io::Result<()> {
                     col -= 1;
                 }
             }
-
             _ => (),
         }
 
         clear_screen()?;
         render(&lines, row, col)?;
-        stdout.flush()?; // all the things in the queue, do them.
+
+        stdout.flush()?;
     }
 
     disable_raw_mode()?;

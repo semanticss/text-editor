@@ -1,7 +1,10 @@
+mod cursor_logic;
 mod piecetable;
 use crossterm::{
-    cursor::{self, MoveTo},
-    event::{Event, KeyCode, read},
+    cursor::{MoveTo, SetCursorStyle},
+    event::{
+        DisableMouseCapture, EnableMouseCapture, Event, KeyCode, MouseButton, MouseEventKind, read,
+    },
     execute, queue,
     style::Print,
     terminal::{Clear, ClearType, disable_raw_mode, enable_raw_mode, size},
@@ -30,31 +33,19 @@ fn main() -> io::Result<()> {
     let mut stdout = io::stdout();
     let mut col: usize = 0;
     let mut row: usize = 0;
-    let mut piecetable: PieceTable = PieceTable {
-        text: "".to_string(),
-        original: " ".to_string(),
-        add: " ".to_string(),
-        pieces: vec![Piece {
-            start: 0,
-            length: 1,
-            source: 0,
-        }],
-    };
+    let mut piecetable = PieceTable::default();
 
     let mut piecetable_pos = 0;
 
     execute!(stdout, Clear(ClearType::All))?;
-    execute!(stdout, cursor::SetCursorStyle::BlinkingBar)?;
+    execute!(stdout, EnableMouseCapture)?;
+    execute!(stdout, SetCursorStyle::BlinkingBar)?;
     enable_raw_mode()?;
 
     loop {
         match read()? {
             Event::Key(key_event) => match key_event.code {
-                KeyCode::Up => {
-                    if row > 0 {
-                        row -= 1;
-                    }
-                }
+                KeyCode::Up => {}
 
                 KeyCode::Down => {
                     row += 1;
@@ -73,22 +64,32 @@ fn main() -> io::Result<()> {
                     }
                 }
 
-                KeyCode::Backspace => {
-                    if col == 0 && row == 0 {
+                KeyCode::Right => {
+                    if &piecetable.text[piecetable_pos - 3..piecetable_pos - 2] == "\n" {
+                        row += 1;
+                        col = 0;
+                        piecetable_pos += 1;
                     } else {
-                        let (total_cols, _) = size()?;
-                        piecetable.remove_piece(piecetable_pos)?;
-                        piecetable_pos -= 1;
-
-                        if col == 0 {
-                            row -= 1;
-                            col = total_cols as usize;
-                        } else {
-                            col -= 1;
-                        }
+                        col += 1;
+                        piecetable_pos += 1;
                     }
                 }
 
+                // KeyCode::Backspace => {
+                //     if col == 0 && row == 0 {
+                //     } else {
+                //         let (total_cols, _) = size()?;
+                //         piecetable.remove_piece(piecetable_pos)?;
+                //         piecetable_pos -= 1;
+
+                //         if col == 0 {
+                //             row -= 1;
+                //             col = total_cols as usize;
+                //         } else {
+                //             col -= 1;
+                //         }
+                //     }
+                // }
                 KeyCode::Enter => {
                     piecetable.insert_piece(piecetable_pos, "\r")?;
                     piecetable_pos += 1;
@@ -96,18 +97,6 @@ fn main() -> io::Result<()> {
                     piecetable_pos += 1;
                     row += 1;
                     col = 0;
-                }
-
-                KeyCode::Right => {
-                    let (total_cols, _) = size()?;
-                    if col < total_cols as usize {
-                        piecetable_pos += 1;
-                        col += 1;
-                    } else if col == total_cols as usize {
-                        piecetable_pos += 1;
-                        row += 1;
-                        col = 0;
-                    }
                 }
 
                 KeyCode::Char('q') => break,
@@ -126,6 +115,7 @@ fn main() -> io::Result<()> {
         render(&mut piecetable, row, col)?;
     }
 
+    execute!(stdout, DisableMouseCapture)?;
     disable_raw_mode()?;
     stdout.flush()?;
     Ok(())

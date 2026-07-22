@@ -1,6 +1,6 @@
 mod piecetable;
 use crossterm::{
-    cursor::MoveTo,
+    cursor::{self, MoveTo},
     event::{Event, KeyCode, read},
     execute, queue,
     style::Print,
@@ -41,7 +41,10 @@ fn main() -> io::Result<()> {
         }],
     };
 
+    let mut piecetable_pos = 0;
+
     execute!(stdout, Clear(ClearType::All))?;
+    execute!(stdout, cursor::SetCursorStyle::BlinkingBar)?;
     enable_raw_mode()?;
 
     loop {
@@ -58,20 +61,50 @@ fn main() -> io::Result<()> {
                 }
 
                 KeyCode::Left => {
+                    // should not be able to go down if a line is not there
                     let (total_cols, _) = size()?;
                     if col > 0 {
+                        piecetable_pos -= 1;
                         col -= 1;
                     } else if col == 0 && row != 0 {
+                        piecetable_pos -= 1;
                         col = total_cols as usize - 1;
                         row -= 1;
                     }
                 }
 
+                KeyCode::Backspace => {
+                    if col == 0 && row == 0 {
+                    } else {
+                        let (total_cols, _) = size()?;
+                        piecetable.remove_piece(piecetable_pos)?;
+                        piecetable_pos -= 1;
+
+                        if col == 0 {
+                            row -= 1;
+                            col = total_cols as usize;
+                        } else {
+                            col -= 1;
+                        }
+                    }
+                }
+
+                KeyCode::Enter => {
+                    piecetable.insert_piece(piecetable_pos, "\r")?;
+                    piecetable_pos += 1;
+                    piecetable.insert_piece(piecetable_pos, "\n")?;
+                    piecetable_pos += 1;
+                    row += 1;
+                    col = 0;
+                }
+
                 KeyCode::Right => {
                     let (total_cols, _) = size()?;
                     if col < total_cols as usize {
+                        piecetable_pos += 1;
                         col += 1;
                     } else if col == total_cols as usize {
+                        piecetable_pos += 1;
                         row += 1;
                         col = 0;
                     }
@@ -80,7 +113,9 @@ fn main() -> io::Result<()> {
                 KeyCode::Char('q') => break,
 
                 KeyCode::Char(c) => {
-                    piecetable.insert_character(col, c)?;
+                    let insert = c.to_string();
+                    piecetable.insert_piece(piecetable_pos, insert.as_str())?;
+                    piecetable_pos += 1;
                     col += 1;
                 }
 

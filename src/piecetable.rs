@@ -60,8 +60,36 @@ impl PieceTable {
         return Err(PieceTableError::IndexOutOfBounds { index: index });
     }
 
+    pub fn remove_piece(&mut self, index: usize) -> Result<(), PieceTableError> {
+        let (buffer_idx, relative_idx) = self.get_piece_buffer_index(index)?;
+
+        let affected_piece = &self.pieces[buffer_idx]; // not sure if this means i have consumed the piece or not
+        let affected_source = affected_piece.source;
+        let total_len = affected_piece.length;
+
+        let left_piece = Piece {
+            // there is probably a way to do this in place
+            start: affected_piece.start,
+            length: relative_idx - 1,
+            source: affected_source,
+        };
+
+        let right_piece = Piece {
+            start: affected_piece.start + relative_idx - 1,
+            length: total_len - relative_idx,
+            source: affected_source,
+        };
+
+        self.pieces.remove(buffer_idx);
+        self.pieces.insert(buffer_idx, left_piece);
+        self.pieces.insert(buffer_idx + 1, right_piece);
+
+        Ok(())
+    }
+
     // naive implementation of the piece table, going character by character
-    pub fn insert_character(&mut self, index: usize, c: char) -> Result<(), PieceTableError> {
+    pub fn insert_piece(&mut self, index: usize, c: &str) -> Result<(), PieceTableError> {
+        let insert_start = self.add.len();
         self.add += &c.to_string();
         let (buffer_idx, relative_idx) = self.get_piece_buffer_index(index)?;
 
@@ -77,8 +105,8 @@ impl PieceTable {
         };
 
         let new_piece = Piece {
-            start: self.add.len() - 1,
-            length: 1, // can change this when not doing character by character anymore
+            start: insert_start,
+            length: c.len(),
             source: 1, // always added
         };
 
@@ -97,8 +125,7 @@ impl PieceTable {
 
     pub fn create_text(&mut self) {
         self.text = "".to_string();
-        // !!
-        for piece in self.pieces.iter().rev() {
+        for piece in self.pieces.iter() {
             let source = piece.source;
             let buffer = if source == 0 {
                 &self.original

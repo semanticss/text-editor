@@ -26,6 +26,7 @@ pub struct PieceTable {
     pub original: String,
     pub add: String,
     pub pieces: Vec<Piece>,
+    pub num_n: usize,
 }
 
 // when inserting into the document, in order to split the pieces around the thing, i need to know the piece
@@ -62,6 +63,7 @@ impl Default for PieceTable {
             original: " ".to_string(),
             add: " ".to_string(),
             pieces: vec![Piece::default()],
+            num_n: 0,
         }
     }
 }
@@ -110,14 +112,13 @@ impl PieceTable {
     //     Ok(())
     // }
     pub fn get_absolute_offset_from_line_start(
-        &mut self,
+        &self,
         buffer_idx: usize,
         relative_idx: usize,
     ) -> usize {
         let mut absolute_line_offset = relative_idx;
         let mut temp = buffer_idx;
         let mut x: bool = false;
-        temp -= 1;
 
         while !x {
             if self.pieces[temp].psuedo_line_position == 0 {
@@ -138,10 +139,14 @@ impl PieceTable {
         let mut x: bool = false;
 
         while !x {
-            if self.pieces[temp].psuedo_line_position == 0 {
-                x = true;
+            if temp < self.pieces.len() {
+                if self.pieces[temp].psuedo_line_position == 0 {
+                    x = true;
+                } else {
+                    temp += 1;
+                }
             } else {
-                temp += 1;
+                break;
             }
         }
 
@@ -149,17 +154,21 @@ impl PieceTable {
         x = false;
 
         while !x {
-            if self.pieces[temp].has_n {
-                x = true;
+            if temp < self.pieces.len() {
+                if self.pieces[temp].has_n {
+                    x = true;
+                } else {
+                    temp += 1;
+                }
             } else {
-                temp += 1;
+                return (start, temp);
             }
         }
 
         (start, temp)
     }
 
-    pub fn pieces_to_length(&mut self, indices: (usize, usize)) -> usize {
+    pub fn pieces_to_length(&self, indices: (usize, usize)) -> usize {
         let mut temp = 0;
         for i in indices.0..indices.1 {
             temp += &self.pieces[i].length;
@@ -168,34 +177,29 @@ impl PieceTable {
     }
 
     // this (hopefully) returns the range of indices that is the index of the current piecetable to the index of the piece that is the last in the line
-    pub fn get_remaining_pieces(&mut self, buffer_idx: usize) -> (usize, usize) {
+    pub fn get_remaining_pieces(&self, buffer_idx: usize) -> (usize, usize) {
         let mut x: bool = false;
         let mut temp = buffer_idx;
 
+        if self.num_n == 0 {
+            print!("ok");
+            return (buffer_idx + 1, self.pieces.len());
+        }
+
         while !x {
-            if self.pieces[temp].has_n {
-                x = true;
+            if temp < self.pieces.len() {
+                if self.pieces[temp].has_n {
+                    x = true;
+                } else {
+                    temp += 1;
+                }
             } else {
-                temp += 1;
+                return (buffer_idx + 1, temp);
             }
         }
 
         (buffer_idx + 1, temp)
     }
-
-    pub fn calculate_cursor_pos(
-        &mut self,
-        index: usize,
-        cursor: Cursor,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let line_offset = self.get_absolute_offset_from_line_start(cursor.buf_pos, cursor.rel_pos);
-        let remaining_pieces = self.get_remaining_pieces(cursor.buf_pos);
-        let remaining_length = self.pieces_to_length(remaining_pieces);
-        let abs_shift = line_offset + remaining_length;
-        let (new_buf_pos, new_rel_pos) = self.get_piece_buffer_index(cursor.abs_pos + abs_shift)?;
-        Ok(())
-    }
-
     // do that shi
     pub fn insert_piece(&mut self, index: usize, s: &str) -> Result<(), PieceTableError> {
         let mut has_newline = false;
@@ -208,6 +212,7 @@ impl PieceTable {
         let total_len = affected_piece.length;
 
         if s.contains("\n") {
+            self.num_n += 1;
             has_newline = true;
         }
 
@@ -257,7 +262,7 @@ impl PieceTable {
                 start: affected_piece.start,
                 length: relative_idx,
                 source: affected_source,
-                psuedo_line_position: affected_piece.psuedo_line_position - 1,
+                psuedo_line_position: affected_piece.psuedo_line_position,
                 has_n: false,
             };
 
@@ -265,7 +270,7 @@ impl PieceTable {
                 start: insert_start,
                 length: s.len(),
                 source: 1, // always added
-                psuedo_line_position: affected_piece.psuedo_line_position,
+                psuedo_line_position: affected_piece.psuedo_line_position + 1,
                 has_n: false,
             };
 
@@ -273,7 +278,7 @@ impl PieceTable {
                 start: affected_piece.start + relative_idx,
                 length: total_len - relative_idx,
                 source: affected_source,
-                psuedo_line_position: affected_piece.psuedo_line_position + 1,
+                psuedo_line_position: affected_piece.psuedo_line_position + 2,
                 has_n: false,
             };
 
@@ -283,9 +288,9 @@ impl PieceTable {
             }
 
             self.pieces.remove(buffer_idx);
-            self.pieces.insert(buffer_idx - 1, left_piece);
-            self.pieces.insert(buffer_idx, new_piece);
-            self.pieces.insert(buffer_idx + 1, right_piece);
+            self.pieces.insert(buffer_idx, left_piece);
+            self.pieces.insert(buffer_idx + 1, new_piece);
+            self.pieces.insert(buffer_idx + 2, right_piece);
         }
         Ok(())
     }
